@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI智能简历分析系统</title>
+    <style>
+        body {
+            font-family: Arial, "Microsoft YaHei", sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .step {
+            margin: 30px 0;
+            padding: 20px;
+            border: 2px dashed #ddd;
+            border-radius: 8px;
+        }
+        .step.active {
+            border-color: #4CAF50;
+            background: #f8fff8;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        input[type="file"], textarea {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        textarea {
+            height: 100px;
+            resize: vertical;
+        }
+        .result {
+            background: #e3f2fd;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+        .score {
+            font-size: 48px;
+            color: #4CAF50;
+            text-align: center;
+            margin: 20px 0;
+        }
+        .info-box {
+            background: #fff3e0;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .hidden {
+            display: none;
+        }
+        #loading {
+            text-align: center;
+            color: #666;
+        }
+        .error {
+            color: #f44336;
+            background: #ffebee;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .edit-input {
+            padding: 8px;
+            border: 2px solid #4CAF50;
+            border-radius: 4px;
+            font-size: 14px;
+            margin: 5px 0;
+            width: 200px;
+        }
+        .edit-input.empty {
+            border-color: #ff9800;
+            background: #fff8e1;
+        }
+        .edit-label {
+            display: inline-block;
+            width: 80px;
+            font-weight: bold;
+        }
+        .warning {
+            color: #ff9800;
+            font-size: 12px;
+            margin-top: 5px;
+        }
+        .score-detail {
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .score-item {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+        }
+        .progress-bar {
+            width: 100%;
+            height: 20px;
+            background: #e0e0e0;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 5px 0;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #4CAF50;
+            transition: width 0.3s;
+        }
+        .tag {
+            display: inline-block;
+            background: #e3f2fd;
+            color: #1976d2;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            margin: 2px;
+        }
+        .project-item {
+            background: white;
+            padding: 8px;
+            margin: 5px 0;
+            border-radius: 4px;
+            border-left: 3px solid #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 AI智能简历分析系统</h1>
+        
+        <!-- 步骤1：上传 -->
+        <div class="step active" id="step1">
+            <h2>步骤1：上传简历（PDF）</h2>
+            <input type="file" id="pdfFile" accept=".pdf">
+            <br>
+            <button onclick="uploadFile()">上传并解析</button>
+            <div id="uploadResult"></div>
+        </div>
+
+        <!-- 步骤2：输入岗位 -->
+        <div class="step hidden" id="step2">
+            <h2>步骤2：输入岗位要求</h2>
+            <div class="info-box" id="resumeSummary"></div>
+            <textarea id="jobDesc" placeholder="请输入岗位描述，例如：招聘Python后端工程师，要求熟悉Flask、数据库，有项目经验，本科及以上学历，党员优先..."></textarea>
+            <br>
+            <button onclick="analyzeMatch()">开始匹配分析</button>
+            <div id="matchResult"></div>
+        </div>
+
+        <!-- 步骤3：结果 -->
+        <div class="step hidden" id="step3">
+            <h2>步骤3：分析结果</h2>
+            <div id="finalResult"></div>
+            <br>
+            <button onclick="resetAll()">分析新简历</button>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:5000';
+        
+        window.currentResumeInfo = {};
+        window.currentFileId = '';
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('pdfFile');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('请先选择一个PDF文件');
+                return;
+            }
+
+            const resultDiv = document.getElementById('uploadResult');
+            resultDiv.innerHTML = '<div id="loading">解析中...</div>';
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const response = await fetch(`${API_URL}/upload`, {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.error) {
+                    resultDiv.innerHTML = `<div class="error">错误：${data.error}</div>`;
+                    return;
+                }
+
+                window.currentFileId = data.file_id;
+                window.currentResumeInfo = data.info || {};
+                
+                // 显示编辑界面
+                let html = '<div class="info-box">';
+                html += '<strong>✅ 解析成功！请核对并修正信息：</strong>';
+                
+                // 如果姓名没识别到，提示用户填写
+                const hasName = data.info.name && data.info.name.length >= 2;
+                if (!hasName) {
+                    html += '<p class="warning">⚠️ 未能自动识别姓名，请手动填写</p>';
+                }
+                
+                // 姓名输入框（没识别到就留空）
+                html += '<div><span class="edit-label">姓名：</span>';
+                html += `<input type="text" id="editName" class="edit-input ${!hasName ? 'empty' : ''}" 
+                         value="${data.info.name || ''}" placeholder="请填写姓名"></div>`;
+                
+                html += '<div><span class="edit-label">电话：</span>';
+                html += `<input type="text" id="editPhone" class="edit-input" 
+                         value="${data.info.phone || ''}" placeholder="请输入电话"></div>`;
+                
+                html += '<div><span class="edit-label">邮箱：</span>';
+                html += `<input type="text" id="editEmail" class="edit-input" 
+                         value="${data.info.email || ''}" placeholder="请输入邮箱"></div>`;
+                
+                // 显示提炼的标签（而不是全文）
+                if (data.info.tags && data.info.tags.length > 0) {
+                    html += '<div style="margin-top:10px;"><strong>识别标签：</strong>';
+                    data.info.tags.forEach(tag => {
+                        html += `<span class="tag">${tag}</span>`;
+                    });
+                    html += '</div>';
+                }
+                
+                // 技能
+                if (data.info.skills && data.info.skills.length > 0) {
+                    html += `<div style="margin-top:10px;"><strong>技能：</strong>${data.info.skills.join(', ')}</div>`;
+                }
+                
+                // 项目经历（简化显示）
+                if (data.info.projects && data.info.projects.length > 0) {
+                    html += '<div style="margin-top:10px;"><strong>项目经历：</strong></div>';
+                    data.info.projects.forEach((proj, idx) => {
+                        html += `<div class="project-item">${idx + 1}. ${proj}</div>`;
+                    });
+                }
+                
+                html += '</div><br>';
+                html += '<button onclick="confirmAndNext()" style="background:#ff9800;">✓ 确认信息并继续</button>';
+                
+                resultDiv.innerHTML = html;
+                
+            } catch (err) {
+                resultDiv.innerHTML = `<div class="error">上传失败：${err.message}</div>`;
+            }
+        }
+
+        function confirmAndNext() {
+            const name = document.getElementById('editName').value.trim();
+            const phone = document.getElementById('editPhone').value.trim();
+            const email = document.getElementById('editEmail').value.trim();
+            
+            if (!name) {
+                alert('请填写姓名');
+                document.getElementById('editName').focus();
+                return;
+            }
+            
+            window.currentResumeInfo.name = name;
+            window.currentResumeInfo.phone = phone;
+            window.currentResumeInfo.email = email;
+            
+            // 显示简历摘要
+            let summary = `<strong>已加载简历：</strong>${name}`;
+            if (phone) summary += ` | ${phone}`;
+            if (email) summary += ` | ${email}`;
+            if (window.currentResumeInfo.education) summary += ` | ${window.currentResumeInfo.education}`;
+            if (window.currentResumeInfo.work_years) summary += ` | ${window.currentResumeInfo.work_years}年经验`;
+            
+            // 显示标签
+            if (window.currentResumeInfo.tags && window.currentResumeInfo.tags.length > 0) {
+                summary += '<br>';
+                window.currentResumeInfo.tags.forEach(tag => {
+                    summary += `<span class="tag">${tag}</span>`;
+                });
+            }
+            
+            summary += `<br><strong>技能：</strong>${window.currentResumeInfo.skills?.join(', ') || '无'}`;
+            
+            if (window.currentResumeInfo.projects && window.currentResumeInfo.projects.length > 0) {
+                summary += ` | <strong>项目：</strong>${window.currentResumeInfo.projects.length}个`;
+            }
+            
+            document.getElementById('resumeSummary').innerHTML = summary;
+            
+            // 进入步骤2
+            document.getElementById('step1').classList.remove('active');
+            document.getElementById('step2').classList.remove('hidden');
+            document.getElementById('step2').classList.add('active');
+        }
+
+        async function analyzeMatch() {
+            const jobDesc = document.getElementById('jobDesc').value;
+            
+            if (!jobDesc.trim()) {
+                alert('请输入岗位描述');
+                return;
+            }
+
+            const resultDiv = document.getElementById('matchResult');
+            resultDiv.innerHTML = '<div id="loading">AI分析中...</div>';
+
+            try {
+                const response = await fetch(`${API_URL}/match`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        file_id: window.currentFileId,
+                        job_description: jobDesc,
+                        resume_info: window.currentResumeInfo
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.error) {
+                    resultDiv.innerHTML = `<div class="error">错误：${data.error}</div>`;
+                    return;
+                }
+
+                const result = data.match_result;
+                
+                // 进入步骤3
+                document.getElementById('step2').classList.remove('active');
+                document.getElementById('step3').classList.remove('hidden');
+                
+                // 根据分数显示颜色
+                let color = '#f44336';
+                if (result.overall_score >= 60) color = '#ff9800';
+                if (result.overall_score >= 80) color = '#4CAF50';
+                
+                let html = '<div class="result">';
+                html += `<div class="score" style="color: ${color}">${result.overall_score}分</div>`;
+                html += `<p style="text-align: center; font-size: 18px; margin-bottom: 20px;">${result.overall_score >= 60 ? '匹配度良好，建议面试' : '匹配度一般，谨慎考虑'}</p>`;
+                
+                // 详细得分
+                html += '<div class="score-detail">';
+                html += '<h3>详细评分（满分100）</h3>';
+                
+                html += '<div class="score-item"><span>技能匹配率（占40%）</span><span>' + result.skill_match_rate + '%</span></div>';
+                html += '<div class="progress-bar"><div class="progress-fill" style="width: ' + result.skill_match_rate + '%; background: ' + (result.skill_match_rate >= 60 ? '#4CAF50' : '#ff9800') + '"></div></div>';
+                
+                html += '<div class="score-item"><span>经验相关度（占30%）</span><span>' + result.experience_relevance + '%</span></div>';
+                html += '<div class="progress-bar"><div class="progress-fill" style="width: ' + result.experience_relevance + '%;"></div></div>';
+                
+                html += '<div class="score-item"><span>学历匹配（占20%）</span><span>' + result.education_match + '%</span></div>';
+                html += '<div class="progress-bar"><div class="progress-fill" style="width: ' + result.education_match + '%;"></div></div>';
+                
+                html += '<div class="score-item"><span>项目经历（占10%）</span><span>' + result.project_score + '分</span></div>';
+                html += '<div class="progress-bar"><div class="progress-fill" style="width: ' + (result.project_score * 10) + '%;"></div></div>';
+                
+                html += '</div>';
+                
+                // AI分析
+                html += '<div class="info-box" style="margin-top: 20px;">';
+                html += '<strong>💡 AI评价：</strong><br>' + result.analysis;
+                html += '</div>';
+                
+                // 候选人信息
+                html += '<div class="info-box">';
+                html += '<strong>候选人信息：</strong><br>';
+                html += `姓名：${window.currentResumeInfo.name}<br>`;
+                html += `电话：${window.currentResumeInfo.phone || '未填写'}<br>`;
+                html += `邮箱：${window.currentResumeInfo.email || '未填写'}<br>`;
+                if (window.currentResumeInfo.education) html += `学历：${window.currentResumeInfo.education}<br>`;
+                if (window.currentResumeInfo.work_years) html += `工作年限：${window.currentResumeInfo.work_years}年<br>`;
+                html += `掌握技能：${window.currentResumeInfo.skills?.join(', ') || '无'}`;
+                
+                // 显示项目经历
+                if (window.currentResumeInfo.projects && window.currentResumeInfo.projects.length > 0) {
+                    html += '<br><strong>项目经历：</strong>';
+                    window.currentResumeInfo.projects.forEach((proj, idx) => {
+                        html += `<div class="project-item">${idx + 1}. ${proj}</div>`;
+                    });
+                }
+                
+                html += '</div>';
+                
+                // 关键词匹配
+                if (result.matched_keywords.length > 0) {
+                    html += '<div style="margin-top: 15px;"><strong>✅ 匹配关键词：</strong>';
+                    result.matched_keywords.forEach(kw => {
+                        html += `<span class="tag">${kw}</span>`;
+                    });
+                    html += '</div>';
+                }
+                
+                if (result.missing_keywords.length > 0) {
+                    html += '<div style="margin-top: 10px;"><strong>❌ 可提升项：</strong>';
+                    result.missing_keywords.slice(0, 5).forEach(kw => {
+                        html += `<span class="tag" style="background:#ffebee;color:#c62828;">${kw}</span>`;
+                    });
+                    html += '</div>';
+                }
+                
+                html += '</div>';
+                
+                document.getElementById('finalResult').innerHTML = html;
+                
+            } catch (err) {
+                resultDiv.innerHTML = `<div class="error">分析失败：${err.message}</div>`;
+            }
+        }
+
+        function resetAll() {
+            window.currentFileId = '';
+            window.currentResumeInfo = {};
+            document.getElementById('pdfFile').value = '';
+            document.getElementById('jobDesc').value = '';
+            document.getElementById('uploadResult').innerHTML = '';
+            document.getElementById('matchResult').innerHTML = '';
+            document.getElementById('finalResult').innerHTML = '';
+            document.getElementById('resumeSummary').innerHTML = '';
+            
+            document.getElementById('step1').classList.add('active');
+            document.getElementById('step2').classList.add('hidden');
+            document.getElementById('step2').classList.remove('active');
+            document.getElementById('step3').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
